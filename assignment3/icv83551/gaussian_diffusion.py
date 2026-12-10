@@ -102,7 +102,9 @@ class GaussianDiffusion(nn.Module):
         # Transform x_t and noise to get x_start according to Eq.(4) and Eq.(14).
         # Look at the coeffs in `__init__` method and use the `extract` function.
         ####################################################################
-
+        a = extract(self.sqrt_alphas_cumprod, t, x_t.shape)
+        b = extract(self.sqrt_one_minus_alphas_cumprod, t, x_t.shape)
+        x_start = (x_t - b * noise) / a
         ####################################################################
         return x_start
 
@@ -121,7 +123,9 @@ class GaussianDiffusion(nn.Module):
         # Transform x_t and noise to get x_start according to Eq.(4) and Eq.(14).
         # Look at the coeffs in `__init__` method and use the `extract` function.
         ####################################################################
-
+        a = extract(self.sqrt_alphas_cumprod, t, x_t.shape)
+        b = extract(self.sqrt_one_minus_alphas_cumprod, t, x_t.shape)
+        pred_noise = (x_t - a * x_start) / b
         ####################################################################
         return pred_noise
 
@@ -172,7 +176,15 @@ class GaussianDiffusion(nn.Module):
         #   4. Get the mean and std for q(x_{t-1} | x_t, x_0) using self.q_posterior,
         #      and sample x_{t-1}.
         ##################################################################
-        
+        # TODO (verify on Colab): cell 22; depends on Unet.forward being correct.
+        model_out = self.model(x_t, t, model_kwargs)
+        if self.objective == "pred_noise":
+            x_start = self.predict_start_from_noise(x_t, t, model_out)
+        else:
+            x_start = model_out
+        x_start = x_start.clamp(-1.0, 1.0)
+        mean, std = self.q_posterior(x_start, x_t, t)
+        x_tm1 = mean + std * torch.randn_like(x_t)
         ##################################################################
 
         return x_tm1
@@ -217,7 +229,9 @@ class GaussianDiffusion(nn.Module):
         # can be done as: x_t = mu + sigma * noise where noise is sampled from N(0, 1).
         # Approximately 3 lines of code.
         ####################################################################
-
+        a = extract(self.sqrt_alphas_cumprod, t, x_start.shape)
+        b = extract(self.sqrt_one_minus_alphas_cumprod, t, x_start.shape)
+        x_t = a * x_start + b * noise
         ####################################################################
         return x_t
 
@@ -238,7 +252,10 @@ class GaussianDiffusion(nn.Module):
         # Finally, compute the weighted MSE loss.
         # Approximately 3-4 lines of code.
         ####################################################################
-
+        # TODO (verify on Colab): cell 20; depends on Unet.forward being correct.
+        x_t = self.q_sample(x_start, t, noise)
+        pred = self.model(x_t, t, model_kwargs)
+        loss = (loss_weight * (pred - target) ** 2).mean()
         ####################################################################
 
         return loss

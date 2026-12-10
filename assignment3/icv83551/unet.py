@@ -180,7 +180,11 @@ class Unet(nn.Module):
             # Make sure to exactly follow this structure of ModuleList in order to
             # load a pretrained checkpoint.
             ##################################################################
-
+            down_block = nn.ModuleList([
+                ResnetBlock(dim_in, dim_in, context_dim=context_dim),
+                ResnetBlock(dim_in, dim_in, context_dim=context_dim),
+                Downsample(dim_in, dim_out),
+            ])
             ##################################################################
             self.downs.append(down_block)
 
@@ -204,7 +208,11 @@ class Unet(nn.Module):
             # Don't forget to account for the skip connections by having 2 x dim_out
             # channels at the input of both ResnetBlocks.
             ##################################################################
-
+            up_block = nn.ModuleList([
+                Upsample(dim_in, dim_out),
+                ResnetBlock(dim_out * 2, dim_out, context_dim=context_dim),
+                ResnetBlock(dim_out * 2, dim_out, context_dim=context_dim),
+            ])
             self.ups.append(up_block)
             ##################################################################
 
@@ -226,7 +234,11 @@ class Unet(nn.Module):
         # You will have to call self.forward two times.
         # For unconditional sampling, pass None in`text_emb`.
         ##################################################################
-
+        # TODO (verify on Colab): cell 31; depends on Unet.forward being correct.
+        eps_cond = self.forward(x, time, model_kwargs)
+        model_kwargs["text_emb"] = None
+        eps_uncond = self.forward(x, time, model_kwargs)
+        x = (cfg_scale + 1) * eps_cond - cfg_scale * eps_uncond
         ##################################################################
 
         return x
@@ -281,7 +293,24 @@ class Unet(nn.Module):
         #      skip connection from the downsampling path.
         #    - Make sure to pass the context to each ResNet block.
         ##################################################################
+        # TODO (verify on Colab): not yet confirmed against notebook cell 18.
+        # If the error is not < 1e-5, check the skip-connection order
+        # (which saved feature pairs with which up block) and the concat order.
+        skips = []
+        for block1, block2, downsample in self.downs:
+            x = block1(x, context)
+            skips.append(x)
+            x = block2(x, context)
+            skips.append(x)
+            x = downsample(x)
 
+        x = self.mid_block1(x, context)
+        x = self.mid_block2(x, context)
+
+        for upsample, block1, block2 in self.ups:
+            x = upsample(x)
+            x = block1(torch.cat((x, skips.pop()), dim=1), context)
+            x = block2(torch.cat((x, skips.pop()), dim=1), context)
         ##################################################################
 
         # Final block
