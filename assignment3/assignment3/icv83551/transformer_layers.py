@@ -36,7 +36,10 @@ class PositionalEncoding(nn.Module):
         # this is what the autograder is expecting. For reference, our solution is #
         # less than 5 lines of code.                                               #
         ############################################################################
-
+        position = torch.arange(max_len, dtype=torch.float).unsqueeze(1)  # (L, 1)
+        div_term = torch.pow(10000.0, -torch.arange(0, embed_dim, 2, dtype=torch.float) / embed_dim)  # (D/2,)
+        pe[0, :, 0::2] = torch.sin(position * div_term)
+        pe[0, :, 1::2] = torch.cos(position * div_term)
         ############################################################################
         #                             END OF YOUR CODE                             #
         ############################################################################
@@ -64,6 +67,7 @@ class PositionalEncoding(nn.Module):
         # appropriate ones to the input sequence. Don't forget to apply dropout    #
         # afterward. This should only take a few lines of code.                    #
         ############################################################################
+        output = self.dropout(x + self.pe[:, :S, :])
 
         ############################################################################
         #                             END OF YOUR CODE                             #
@@ -252,6 +256,19 @@ class TransformerDecoderLayer(nn.Module):
         # memory, and (2) the feedforward block. Each block should follow the      #
         # same structure as self-attention implemented just above.                 #
         ############################################################################
+        # Cross-attention block: queries from the decoder, keys/values from memory.
+        shortcut = tgt
+        tgt = self.cross_attn(query=tgt, key=memory, value=memory)
+        tgt = self.dropout_cross(tgt)
+        tgt = tgt + shortcut
+        tgt = self.norm_cross(tgt)
+
+        # Feedforward block.
+        shortcut = tgt
+        tgt = self.ffn(tgt)
+        tgt = self.dropout_ffn(tgt)
+        tgt = tgt + shortcut
+        tgt = self.norm_ffn(tgt)
 
         ############################################################################
         #                             END OF YOUR CODE                             #
@@ -311,6 +328,15 @@ class PatchEmbedding(nn.Module):
         # step. Once the patches are flattened, embed them into latent vectors     #
         # using the projection layer.                                              #
         ############################################################################
+        P = self.patch_size
+        # (N, C, H, W) -> (N, C, H/P, P, W/P, P)
+        patches = x.reshape(N, C, H // P, P, W // P, P)
+        # -> (N, H/P, W/P, C, P, P): group by patch (row-major over the grid),
+        # each patch flattened channel-first as (C, P, P)
+        patches = patches.permute(0, 2, 4, 1, 3, 5)
+        # -> (N, num_patches, P*P*C)
+        patches = patches.reshape(N, self.num_patches, self.patch_dim)
+        out = self.proj(patches)
 
         ############################################################################
         #                             END OF YOUR CODE                             #
@@ -359,6 +385,19 @@ class TransformerEncoderLayer(nn.Module):
         # TODO: Implement the encoder layer by applying self-attention followed    #
         # by a feedforward block. This code will be very similar to decoder layer. #
         ############################################################################
+        # Self-attention block.
+        shortcut = src
+        src = self.self_attn(query=src, key=src, value=src, attn_mask=src_mask)
+        src = self.dropout_self(src)
+        src = src + shortcut
+        src = self.norm_self(src)
+
+        # Feedforward block.
+        shortcut = src
+        src = self.ffn(src)
+        src = self.dropout_ffn(src)
+        src = src + shortcut
+        src = self.norm_ffn(src)
 
         ############################################################################
         #                             END OF YOUR CODE                             #

@@ -88,6 +88,18 @@ class CaptioningTransformer(nn.Module):
         #  3) Finally, apply the decoder features on the text & image embeddings   #
         #     along with the tgt_mask. Project the output to scores per token      #
         ############################################################################
+        # Embed captions and add positional encoding: (N, T) -> (N, T, W)
+        caption_embeddings = self.positional_encoding(self.embedding(captions))
+
+        # Project image features to a length-1 memory sequence: (N, D) -> (N, 1, W)
+        projected_features = self.visual_projection(features).unsqueeze(1)
+
+        # Causal mask: token i may only attend to tokens j <= i (0 = masked out).
+        tgt_mask = torch.tril(torch.ones(T, T, dtype=torch.bool, device=captions.device))
+
+        # Decode and project to vocabulary scores: (N, T, W) -> (N, T, V)
+        decoder_out = self.transformer(caption_embeddings, projected_features, tgt_mask=tgt_mask)
+        scores = self.output(decoder_out)
 
         ############################################################################
         #                             END OF YOUR CODE                             #
@@ -240,6 +252,11 @@ class VisionTransformer(nn.Module):
         #    You may find torch.mean useful.                                      #
         # 5. Feed it through a linear layer to produce class logits.              #
         ############################################################################
+        tokens = self.patch_embed(x)                 # (N, num_patches, embed_dim)
+        tokens = self.positional_encoding(tokens)    # add position info + dropout
+        tokens = self.transformer(tokens)            # (N, num_patches, embed_dim)
+        pooled = tokens.mean(dim=1)                  # (N, embed_dim)
+        logits = self.head(pooled)                   # (N, num_classes)
 
         ############################################################################
         #                             END OF YOUR CODE                             #
