@@ -222,9 +222,11 @@ class Unet(nn.Module):
     def cfg_forward(self, x, time, model_kwargs={}):
         """Classifier-free guidance forward pass. model_kwargs should contain `cfg_scale`."""
 
+        # Copy before pop so the caller's dict keeps `cfg_scale`; otherwise
+        # sample() would apply guidance only at the first denoising step.
+        model_kwargs = copy.deepcopy(model_kwargs)
         cfg_scale = model_kwargs.pop("cfg_scale")
         print("Classifier-free guidance scale:", cfg_scale)
-        model_kwargs = copy.deepcopy(model_kwargs)
 
         ##################################################################
         # TODO: Apply classifier-free guidance using Eq. (6) from
