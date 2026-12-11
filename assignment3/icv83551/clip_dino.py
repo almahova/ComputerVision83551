@@ -26,6 +26,9 @@ def get_similarity_no_loop(text_features, image_features):
     ############################################################################
     # TODO: Compute the cosine similarity. Do NOT use for loops.               #
     ############################################################################
+    text_norm = text_features / text_features.norm(dim=-1, keepdim=True)
+    image_norm = image_features / image_features.norm(dim=-1, keepdim=True)
+    similarity = text_norm @ image_norm.T
 
     ############################################################################
     #                             END OF YOUR CODE                             #
@@ -62,6 +65,17 @@ def clip_zero_shot_classifier(clip_model, clip_preprocess, images,
     ############################################################################
     # TODO: Find the class labels for images.                                  #
     ############################################################################
+    image_input = torch.stack(
+        [clip_preprocess(Image.fromarray(img)) for img in images]).to(device)
+    text_tokens = clip.tokenize(class_texts).to(device)
+
+    image_features = clip_model.encode_image(image_input).float()
+    text_features = clip_model.encode_text(text_tokens).float()
+
+    # (num_images, num_classes) cosine similarities
+    similarity = get_similarity_no_loop(image_features, text_features)
+    pred_idx = similarity.argmax(dim=1).tolist()
+    pred_classes = [class_texts[i] for i in pred_idx]
 
     ############################################################################
     #                             END OF YOUR CODE                             #
@@ -90,6 +104,14 @@ class CLIPImageRetriever:
         # computation for each text query. You may end up NOT using the above      #
         # similarity function for most compute-optimal implementation.#
         ############################################################################
+        self.clip_model = clip_model
+        self.device = device
+        image_input = torch.stack(
+            [clip_preprocess(Image.fromarray(img)) for img in images]).to(device)
+        image_features = clip_model.encode_image(image_input).float()
+        # Normalize once so retrieval is a single matrix-vector product.
+        self.image_features = image_features / image_features.norm(
+            dim=-1, keepdim=True)
 
         ############################################################################
         #                             END OF YOUR CODE                             #
@@ -113,6 +135,12 @@ class CLIPImageRetriever:
         ############################################################################
         # TODO: Retrieve the indices of top-k images.                              #
         ############################################################################
+        text_tokens = clip.tokenize([query]).to(self.device)
+        text_features = self.clip_model.encode_text(text_tokens).float()
+        text_features = text_features / text_features.norm(dim=-1, keepdim=True)
+        scores = (self.image_features @ text_features.T).squeeze(1)
+        k = min(k, scores.shape[0])
+        top_indices = scores.topk(k).indices.tolist()
 
         ############################################################################
         #                             END OF YOUR CODE                             #
@@ -230,6 +258,11 @@ class DINOSegmentation:
         # function to train classify each DINO feature vector into a seg. class.   #
         # It can be a linear layer or two layer neural network.                    #
         ############################################################################
+        self.device = device
+        self.model = nn.Linear(inp_dim, num_classes).to(device)
+        self.optimizer = torch.optim.AdamW(
+            self.model.parameters(), lr=1e-3, weight_decay=1e-2)
+        self.loss_fn = nn.CrossEntropyLoss()
 
         ############################################################################
         #                             END OF YOUR CODE                             #
@@ -247,11 +280,18 @@ class DINOSegmentation:
         ############################################################################
         # TODO: Train your model for `num_iters` steps.                            #
         ############################################################################
-
+        X_train = X_train.to(self.device).float()
+        Y_train = Y_train.to(self.device).long()
+        self.model.train()
+        for _ in range(num_iters):
+            logits = self.model(X_train)
+            loss = self.loss_fn(logits, Y_train)
+            self.optimizer.zero_grad()
+            loss.backward()
+            self.optimizer.step()
         ############################################################################
         #                             END OF YOUR CODE                             #
         ############################################################################
-        pass
     
     @torch.no_grad()
     def inference(self, X_test):
@@ -267,7 +307,9 @@ class DINOSegmentation:
         ############################################################################
         # TODO: Train your model for `num_iters` steps.                            #
         ############################################################################
-
+        self.model.eval()
+        logits = self.model(X_test.to(self.device).float())
+        pred_classes = logits.argmax(dim=1)
         ############################################################################
         #                             END OF YOUR CODE                             #
         ############################################################################
