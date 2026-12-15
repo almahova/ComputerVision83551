@@ -159,6 +159,27 @@ class MultiHeadAttention(nn.Module):
         #     prevent a value from influencing output. Specifically, the PyTorch   #
         #     function masked_fill may come in handy.                              #
         ############################################################################
+        H = self.n_head
+        D = self.head_dim
+
+        # Project and split into heads: (N, L, E) -> (N, H, L, E/H)
+        q = self.query(query).view(N, S, H, D).transpose(1, 2)
+        k = self.key(key).view(N, T, H, D).transpose(1, 2)
+        v = self.value(value).view(N, T, H, D).transpose(1, 2)
+
+        # Scaled dot-product scores: (N, H, S, T)
+        scores = torch.matmul(q, k.transpose(-2, -1)) / math.sqrt(D)
+
+        # mask[i, j] == 0 -> position j must not influence position i.
+        if attn_mask is not None:
+            scores = scores.masked_fill(attn_mask == 0, float('-inf'))
+
+        attn = F.softmax(scores, dim=-1)
+        attn = self.attn_drop(attn)
+
+        # Weighted sum of values, then merge heads: (N, H, S, E/H) -> (N, S, E)
+        out = torch.matmul(attn, v).transpose(1, 2).contiguous().view(N, S, E)
+        output = self.proj(out)
 
         ############################################################################
         #                             END OF YOUR CODE                             #
