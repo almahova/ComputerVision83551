@@ -258,8 +258,15 @@ class DINOSegmentation:
         # function to train classify each DINO feature vector into a seg. class.   #
         # It can be a linear layer or two layer neural network.                    #
         ############################################################################
+        hidden_dim, dropout = 256, 0.3
         self.device = device
-        self.model = nn.Linear(inp_dim, num_classes).to(device)
+        self.model = nn.Sequential(
+            nn.Dropout(dropout),
+            nn.Linear(inp_dim, hidden_dim),
+            nn.GELU(),
+            nn.Dropout(dropout),
+            nn.Linear(hidden_dim, num_classes),
+        ).to(device)
         self.optimizer = torch.optim.AdamW(
             self.model.parameters(), lr=1e-3, weight_decay=1e-2)
         self.loss_fn = nn.CrossEntropyLoss()
@@ -280,7 +287,7 @@ class DINOSegmentation:
         ############################################################################
         # TODO: Train your model for `num_iters` steps.                            #
         ############################################################################
-        X_train = X_train.to(self.device).float()
+        X_train = nn.functional.normalize(X_train.to(self.device).float(), dim=-1)
         Y_train = Y_train.to(self.device).long()
         self.model.train()
         for _ in range(num_iters):
@@ -308,7 +315,8 @@ class DINOSegmentation:
         # TODO: Train your model for `num_iters` steps.                            #
         ############################################################################
         self.model.eval()
-        logits = self.model(X_test.to(self.device).float())
+        X_test = nn.functional.normalize(X_test.to(self.device).float(), dim=-1)
+        logits = self.model(X_test)
         pred_classes = logits.argmax(dim=1)
         ############################################################################
         #                             END OF YOUR CODE                             #
